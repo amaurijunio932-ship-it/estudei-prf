@@ -1216,11 +1216,44 @@
                 </div>
             </div>
 
-            <!-- Aproveitamento -->
+            <!-- Gráficos do Edital (substitui o antigo card "Aproveitamento por Disciplina") -->
+            <style>
+                .ed-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1rem}
+                .ed-card{grid-column:span 12;position:relative;border-radius:1rem;padding:1.1rem 1.1rem 1.1rem;background:linear-gradient(160deg,rgba(29,53,92,.6),rgba(9,20,44,.9));border:1px solid rgba(59,130,246,.25);box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.05);overflow:hidden;transition:transform .2s,box-shadow .2s,border-color .2s}
+                .ed-card:hover{transform:translateY(-2px);border-color:var(--ed-accent,#3b82f6);box-shadow:0 16px 38px rgba(0,0,0,.4),0 0 22px -8px var(--ed-accent,#3b82f6)}
+                .ed-card::before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,var(--ed-accent,#3b82f6),transparent);box-shadow:0 0 18px var(--ed-accent,#3b82f6)}
+                @media(min-width:1024px){.ed-span-8{grid-column:span 8}.ed-span-4{grid-column:span 4}}
+                .ed-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.8rem}
+                .ed-title{display:flex;align-items:center;gap:.55rem;font-weight:800;font-size:.9rem;color:#fff;margin:0}
+                .ed-dot{width:.6rem;height:.6rem;border-radius:9999px;background:var(--ed-accent,#3b82f6);box-shadow:0 0 10px var(--ed-accent,#3b82f6);flex:none}
+                .ed-pill{font-size:.68rem;font-weight:800;padding:.22rem .65rem;border-radius:9999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e2e8f0;white-space:nowrap}
+                .ed-wrap{position:relative;height:300px}
+                .ed-empty{position:absolute;left:1rem;right:1rem;top:3.2rem;bottom:1rem;display:flex;align-items:center;justify-content:center;text-align:center;font-size:.75rem;color:#64748b;font-style:italic}
+                .ed-empty.ed-off{display:none}
+            </style>
             <div id="sec-aproveitamento" class="bg-card-dark p-6 rounded-2xl border border-blue-900 shadow-xl">
-                <h3 class="text-lg font-black text-white mb-4"><i class="fa-solid fa-gauge-high text-prf-yellow mr-2"></i>Aproveitamento por Disciplina (Questões)</h3>
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="subject-performance-grid">
-                    <!-- Preenchido dinamicamente -->
+                <h3 class="text-lg font-black text-white mb-4"><i class="fa-solid fa-chart-column text-prf-yellow mr-2"></i>Gráficos do Edital</h3>
+                <div class="ed-grid">
+                    <div class="ed-card ed-span-8" style="--ed-accent:#3b82f6">
+                        <div class="ed-head"><h4 class="ed-title"><span class="ed-dot"></span>Progresso por Disciplina (%)</h4><span class="ed-pill" id="ed-pill-progress">--</span></div>
+                        <div class="ed-wrap" style="height:330px"><canvas id="ed-chart-progress"></canvas><div class="ed-empty ed-off" id="ed-empty-progress"></div></div>
+                    </div>
+                    <div class="ed-card ed-span-4" style="--ed-accent:#FFD400">
+                        <div class="ed-head"><h4 class="ed-title"><span class="ed-dot"></span>Questões por Bloco</h4></div>
+                        <div class="ed-wrap" style="height:330px"><canvas id="ed-chart-blocos"></canvas><div class="ed-empty ed-off" id="ed-empty-blocos"></div></div>
+                    </div>
+                    <div class="ed-card ed-span-4" style="--ed-accent:#22c55e">
+                        <div class="ed-head"><h4 class="ed-title"><span class="ed-dot"></span>Status dos Tópicos</h4><span class="ed-pill" id="ed-pill-status">--</span></div>
+                        <div class="ed-wrap"><canvas id="ed-chart-status"></canvas><div class="ed-empty ed-off" id="ed-empty-status"></div></div>
+                    </div>
+                    <div class="ed-card ed-span-4" style="--ed-accent:#8b5cf6">
+                        <div class="ed-head"><h4 class="ed-title"><span class="ed-dot"></span>Aproveitamento por Disciplina</h4><span class="ed-pill" id="ed-pill-acc">--</span></div>
+                        <div class="ed-wrap"><canvas id="ed-chart-radar"></canvas><div class="ed-empty ed-off" id="ed-empty-radar"></div></div>
+                    </div>
+                    <div class="ed-card ed-span-4" style="--ed-accent:#06b6d4">
+                        <div class="ed-head"><h4 class="ed-title"><span class="ed-dot"></span>Horas de Estudo por Disciplina</h4><span class="ed-pill" id="ed-pill-hours">--</span></div>
+                        <div class="ed-wrap" id="ed-wrap-horas"><canvas id="ed-chart-horas"></canvas><div class="ed-empty ed-off" id="ed-empty-horas"></div></div>
+                    </div>
                 </div>
             </div>
 
@@ -4321,6 +4354,283 @@
         // durante a auditoria para evitar confusão em futuras edições.)
 
         // === 1. DASHBOARD COMPONENT ===
+// ── GRÁFICOS DO EDITAL (substituem o antigo card "Aproveitamento por Disciplina") ──
+        const _edCharts = {};
+        let _edFirstRender = true;
+
+        function _edNorm(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+
+        // Blocos do edital PRF: I = conhecimentos básicos; II = só Legislação de Trânsito;
+        // III = Direito + Legislação Especial. 0 = fora dos blocos (Redação, Revisão).
+        function _edBlock(name) {
+            const n = _edNorm(name);
+            if (/^(revisao|redacao)/.test(n)) return 0;
+            if (/legislacao de transito/.test(n)) return 2;
+            if (/^direito/.test(n) || /legislacao especial/.test(n)) return 3;
+            return 1;
+        }
+        function _edFmtTime(mins) { return Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm'; }
+        function _edShort(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
+
+        function _edGrad(c1, c2, horizontal) {
+            return (ctx) => {
+                const chart = ctx.chart, a = chart.chartArea;
+                if (!a) return c2;
+                const g = horizontal
+                    ? chart.ctx.createLinearGradient(a.left, 0, a.right, 0)
+                    : chart.ctx.createLinearGradient(0, a.bottom, 0, a.top);
+                g.addColorStop(0, c1); g.addColorStop(1, c2);
+                return g;
+            };
+        }
+
+        // Valor escrito na ponta de cada barra
+        const _edValueLabels = {
+            id: 'edValueLabels',
+            afterDatasetsDraw(chart, args, opts) {
+                if (!opts || !opts.format) return;
+                const di = opts.datasetIndex || 0;
+                const meta = chart.getDatasetMeta(di), ds = chart.data.datasets[di];
+                if (!meta || !ds) return;
+                const c = chart.ctx;
+                c.save();
+                c.font = '700 11px system-ui, -apple-system, Segoe UI, sans-serif';
+                c.textBaseline = 'middle';
+                meta.data.forEach((bar, i) => {
+                    const v = ds.data[i];
+                    if (v === null || v === undefined) return;
+                    c.fillStyle = (opts.color && opts.color(v, i)) || '#e2e8f0';
+                    if (opts.horizontal) { c.textAlign = 'left'; c.fillText(opts.format(v, i), bar.x + 8, bar.y); }
+                    else { c.textAlign = 'center'; c.fillText(opts.format(v, i), bar.x, bar.y - 10); }
+                });
+                c.restore();
+            }
+        };
+
+        // Texto grande no centro das roscas
+        const _edCenterText = {
+            id: 'edCenterText',
+            afterDraw(chart, args, opts) {
+                if (!opts || !opts.title) return;
+                const a = chart.chartArea; if (!a) return;
+                const cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2, c = chart.ctx;
+                c.save();
+                c.textAlign = 'center'; c.textBaseline = 'middle';
+                c.fillStyle = opts.color || '#ffffff';
+                c.font = '800 30px system-ui, -apple-system, Segoe UI, sans-serif';
+                c.fillText(opts.title, cx, cy - (opts.sub ? 9 : 0));
+                if (opts.sub) {
+                    c.fillStyle = '#94a3b8';
+                    c.font = '600 11px system-ui, -apple-system, Segoe UI, sans-serif';
+                    c.fillText(opts.sub, cx, cy + 17);
+                }
+                c.restore();
+            }
+        };
+
+        function renderEditalCharts() {
+            if (typeof Chart === 'undefined') return;
+            if (!document.getElementById('ed-chart-progress')) return;
+
+            const syl = Array.isArray(studyDb.syllabus) ? studyDb.syllabus : [];
+            const hist = Array.isArray(studyDb.history) ? studyDb.history : [];
+            const animation = _edFirstRender ? { duration: 900, easing: 'easeOutQuart' } : false;
+            _edFirstRender = false;
+
+            const tip = { backgroundColor: 'rgba(8,17,36,.96)', borderColor: 'rgba(96,165,250,.35)', borderWidth: 1, titleColor: '#ffffff', bodyColor: '#cbd5e1', padding: 10, cornerRadius: 10, boxPadding: 4 };
+            const legend = { position: 'bottom', labels: { usePointStyle: true, pointStyle: 'circle', color: '#cbd5e1', padding: 14, font: { size: 11, weight: '600' } } };
+            const colorFor = a => a >= 80 ? '#10b981' : a >= 60 ? '#FFD400' : '#ef4444';
+
+            function mk(key, id, cfg) {
+                const cv = document.getElementById(id); if (!cv) return;
+                if (_edCharts[key]) { _edCharts[key].destroy(); delete _edCharts[key]; }
+                _edCharts[key] = new Chart(cv.getContext('2d'), cfg);
+            }
+            function drop(key) { if (_edCharts[key]) { _edCharts[key].destroy(); delete _edCharts[key]; } }
+            function empty(id, show, msg) {
+                const el = document.getElementById(id); if (!el) return;
+                el.classList.toggle('ed-off', !show);
+                if (msg) el.textContent = msg;
+            }
+            function pill(id, txt) { const el = document.getElementById(id); if (el) el.textContent = txt; }
+
+            // ---- dados ----
+            const subs = syl.map(sub => {
+                let q = 0, c = 0, done = 0;
+                const topics = sub.topics || [];
+                topics.forEach(t => { q += (t.qTotal || 0); c += (t.qCorrect || 0); if (t.status !== 'Não Estudado') done++; });
+                return { name: sub.subject, total: topics.length, done, q, c };
+            });
+            const secBy = {};
+            hist.forEach(h => { secBy[h.subject] = (secBy[h.subject] || 0) + _sessionSeconds(h); });
+
+            // ---- 1) Progresso por disciplina ----
+            const prow = subs.filter(s => s.total > 0).map(s => Object.assign({ pct: Math.round((s.done / s.total) * 100) }, s));
+            const allDone = prow.reduce((a, r) => a + r.done, 0), allTot = prow.reduce((a, r) => a + r.total, 0);
+            if (prow.length === 0) {
+                drop('prog'); empty('ed-empty-progress', true, 'Cadastre disciplinas e tópicos no edital para ver o progresso.'); pill('ed-pill-progress', '--');
+            } else {
+                empty('ed-empty-progress', false);
+                pill('ed-pill-progress', Math.round((allDone / allTot) * 100) + '% do edital');
+                const tier = p => p >= 70 ? ['#059669', '#34d399'] : p >= 40 ? ['#2563eb', '#60a5fa'] : ['#d97706', '#fbbf24'];
+                const bar = { grouped: false, borderRadius: 8, borderSkipped: false, barPercentage: 0.62, categoryPercentage: 0.9 };
+                mk('prog', 'ed-chart-progress', {
+                    type: 'bar',
+                    data: {
+                        labels: prow.map(r => r.name),
+                        datasets: [
+                            Object.assign({ label: 'Progresso', data: prow.map(r => r.pct), order: 1,
+                                backgroundColor: ctx => { const r = prow[ctx.dataIndex]; const t = tier(r ? r.pct : 0); return _edGrad(t[0], t[1], false)(ctx); } }, bar),
+                            Object.assign({ label: 'Total', data: prow.map(() => 100), order: 2, backgroundColor: 'rgba(96,165,250,.07)' }, bar)
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, animation,
+                        interaction: { mode: 'index', intersect: false },
+                        layout: { padding: { top: 22 } },
+                        scales: {
+                            x: { grid: { display: false }, border: { display: false },
+                                ticks: { color: '#cbd5e1', autoSkip: false, maxRotation: 55, minRotation: 55, font: { size: 10, weight: '600' },
+                                    callback: function (v) { return _edShort(this.getLabelForValue(v), 20); } } },
+                            y: { min: 0, max: 100, border: { display: false }, grid: { color: 'rgba(148,163,184,.12)' },
+                                ticks: { stepSize: 25, color: '#94a3b8', callback: v => v + '%' } }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: Object.assign({}, tip, { filter: it => it.datasetIndex === 0, callbacks: { label: c => { const r = prow[c.dataIndex]; return ` ${r.pct}% · ${r.done} de ${r.total} tópicos`; } } }),
+                            edValueLabels: { datasetIndex: 0, horizontal: false, format: v => v + '%', color: v => v >= 70 ? '#6ee7b7' : v >= 40 ? '#93c5fd' : v > 0 ? '#fcd34d' : '#64748b' }
+                        }
+                    },
+                    plugins: [_edValueLabels]
+                });
+            }
+
+            // ---- 2) Questões por bloco ----
+            const bq = [0, 0, 0];
+            subs.forEach(s => { const b = _edBlock(s.name); if (b) bq[b - 1] += s.q; });
+            const totalQ = bq[0] + bq[1] + bq[2];
+            if (totalQ === 0) {
+                drop('blocos'); empty('ed-empty-blocos', true, 'Registre questões para ver a distribuição por bloco.');
+            } else {
+                empty('ed-empty-blocos', false);
+                mk('blocos', 'ed-chart-blocos', {
+                    type: 'doughnut',
+                    data: { labels: ['Bloco I', 'Bloco II', 'Bloco III'], datasets: [{ data: bq, backgroundColor: ['#3b82f6', '#FFD400', '#10b981'], borderWidth: 0, spacing: 3, borderRadius: 8, hoverOffset: 10 }] },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, animation, cutout: '68%',
+                        plugins: {
+                            legend,
+                            tooltip: Object.assign({}, tip, { callbacks: { label: c => ` ${c.raw} questões (${Math.round((c.raw / totalQ) * 100)}%)` } }),
+                            edCenterText: { title: String(totalQ), sub: 'questões' }
+                        }
+                    },
+                    plugins: [_edCenterText]
+                });
+            }
+
+            // ---- 3) Status dos tópicos (só Concluído x Não estudado) ----
+            const doneT = subs.reduce((a, s) => a + s.done, 0), totT = subs.reduce((a, s) => a + s.total, 0);
+            if (totT === 0) {
+                drop('status'); empty('ed-empty-status', true, 'Nenhum tópico cadastrado.'); pill('ed-pill-status', '--');
+            } else {
+                empty('ed-empty-status', false);
+                const pctT = Math.round((doneT / totT) * 100);
+                pill('ed-pill-status', `${doneT} de ${totT}`);
+                mk('status', 'ed-chart-status', {
+                    type: 'doughnut',
+                    data: { labels: ['Concluído', 'Não estudado'], datasets: [{ data: [doneT, totT - doneT], backgroundColor: ['#22c55e', '#334155'], borderWidth: 0, spacing: 3, borderRadius: 8, hoverOffset: 10 }] },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, animation, cutout: '70%',
+                        plugins: {
+                            legend,
+                            tooltip: Object.assign({}, tip, { callbacks: { label: c => ` ${c.raw} tópicos (${Math.round((c.raw / totT) * 100)}%)` } }),
+                            edCenterText: { title: pctT + '%', sub: 'concluído', color: '#4ade80' }
+                        }
+                    },
+                    plugins: [_edCenterText]
+                });
+            }
+
+            // ---- 4) Aproveitamento por disciplina (radar; barras se houver menos de 3) ----
+            const arow = subs.filter(s => s.q > 0).map(s => Object.assign({ acc: Math.round((s.c / s.q) * 100) }, s));
+            const qAll = arow.reduce((a, r) => a + r.q, 0), cAll = arow.reduce((a, r) => a + r.c, 0);
+            if (arow.length === 0) {
+                drop('radar'); empty('ed-empty-radar', true, 'Registre questões para ver o aproveitamento por disciplina.'); pill('ed-pill-acc', '--');
+            } else {
+                empty('ed-empty-radar', false);
+                pill('ed-pill-acc', Math.round((cAll / qAll) * 100) + '% geral');
+                const goal = studyDb.accuracyGoalPercent || 70;
+                const accTip = Object.assign({}, tip, { callbacks: { label: c => { const r = arow[c.dataIndex]; return c.datasetIndex === 0 ? ` ${r.acc}% (${r.c}/${r.q} questões)` : ` Meta: ${goal}%`; } } });
+                if (arow.length >= 3) {
+                    mk('radar', 'ed-chart-radar', {
+                        type: 'radar',
+                        data: {
+                            labels: arow.map(r => r.name),
+                            datasets: [
+                                { label: 'Aproveitamento', data: arow.map(r => r.acc), backgroundColor: 'rgba(139,92,246,.30)', borderColor: '#a78bfa', borderWidth: 2.5, pointBackgroundColor: arow.map(r => colorFor(r.acc)), pointBorderColor: '#ffffff', pointBorderWidth: 1.5, pointRadius: 5, pointHoverRadius: 8 },
+                                { label: `Meta ${goal}%`, data: arow.map(() => goal), borderColor: 'rgba(251,191,36,.75)', borderDash: [6, 5], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, backgroundColor: 'transparent' }
+                            ]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false, animation,
+                            scales: { r: { min: 0, max: 100,
+                                ticks: { stepSize: 25, color: '#64748b', backdropColor: 'transparent', font: { size: 9 }, callback: v => v + '%' },
+                                grid: { color: 'rgba(148,163,184,.18)' }, angleLines: { color: 'rgba(148,163,184,.18)' },
+                                pointLabels: { color: '#e2e8f0', font: { size: 10, weight: '600' }, callback: l => _edShort(l, 16) } } },
+                            plugins: { legend, tooltip: accTip }
+                        }
+                    });
+                } else {
+                    mk('radar', 'ed-chart-radar', {
+                        type: 'bar',
+                        data: { labels: arow.map(r => r.name), datasets: [{ data: arow.map(r => r.acc), backgroundColor: arow.map(r => colorFor(r.acc)), borderRadius: 8, borderSkipped: false, barThickness: 22 }] },
+                        options: {
+                            indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation,
+                            layout: { padding: { right: 36 } },
+                            scales: { x: { min: 0, max: 100, grid: { color: 'rgba(148,163,184,.12)' }, border: { display: false }, ticks: { color: '#94a3b8', callback: v => v + '%' } },
+                                      y: { grid: { display: false }, border: { display: false }, ticks: { color: '#e2e8f0', font: { size: 11, weight: '600' } } } },
+                            plugins: { legend: { display: false }, tooltip: accTip,
+                                edValueLabels: { datasetIndex: 0, horizontal: true, format: v => v + '%', color: v => colorFor(v) } }
+                        },
+                        plugins: [_edValueLabels]
+                    });
+                }
+            }
+
+            // ---- 5) Horas de estudo por disciplina ----
+            const hrows = Object.keys(secBy).map(k => ({ name: k, mins: Math.round(secBy[k] / 60) })).filter(r => r.mins > 0).sort((a, b) => b.mins - a.mins);
+            const wrapH = document.getElementById('ed-wrap-horas');
+            if (hrows.length === 0) {
+                drop('horas'); empty('ed-empty-horas', true, 'Registre sessões de estudo para ver as horas por disciplina.'); pill('ed-pill-hours', '--');
+            } else {
+                empty('ed-empty-horas', false);
+                const totMin = hrows.reduce((a, r) => a + r.mins, 0), maxMin = hrows[0].mins;
+                pill('ed-pill-hours', _edFmtTime(totMin) + ' no total');
+                if (wrapH) wrapH.style.height = Math.max(300, hrows.length * 32 + 30) + 'px';
+                mk('horas', 'ed-chart-horas', {
+                    type: 'bar',
+                    data: { labels: hrows.map(r => r.name), datasets: [{ data: hrows.map(r => r.mins), backgroundColor: _edGrad('#0e7490', '#22d3ee', true), borderRadius: 8, borderSkipped: false, barThickness: 16 }] },
+                    options: {
+                        indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation,
+                        scales: {
+                            x: { min: 0, max: Math.ceil(maxMin * 1.3), border: { display: false }, grid: { color: 'rgba(148,163,184,.12)' },
+                                ticks: { color: '#94a3b8', maxTicksLimit: 5, callback: v => { const h = v / 60; return (Number.isInteger(h) ? h : Math.round(h * 10) / 10) + 'h'; } } },
+                            y: { grid: { display: false }, border: { display: false },
+                                ticks: { color: '#e2e8f0', font: { size: 11, weight: '600' }, callback: function (v) { return _edShort(this.getLabelForValue(v), 22); } } }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: Object.assign({}, tip, { callbacks: { label: c => ' ' + _edFmtTime(c.raw) + ' estudadas' } }),
+                            edValueLabels: { datasetIndex: 0, horizontal: true, format: v => _edFmtTime(v), color: () => '#a5f3fc' }
+                        }
+                    },
+                    plugins: [_edValueLabels]
+                });
+            }
+        }
+
+        
+
         function updateDashboardMetrics() {
             let totalMinutes = _sumDurationMinutes(studyDb.history);
             
@@ -4430,39 +4740,8 @@
                 document.getElementById('dash-last-time').innerText = `${lastSession.duration} min`;
             }
 
-            // Grid de Desempenho (Questões por Matéria)
-            let performanceGrid = document.getElementById('subject-performance-grid');
-            if (performanceGrid) {
-                const _perfParts = [];
-                studyDb.syllabus.forEach(sub => {
-                    let sQ = 0, sC = 0;
-                    sub.topics.forEach(t => { sQ += (t.qTotal || 0); sC += (t.qCorrect || 0); });
-                    let sAcc = sQ > 0 ? Math.round((sC/sQ)*100) : null;
-                    
-                    let color = "text-gray-400";
-                    if (sAcc !== null) {
-                        if (sAcc >= 80) color = "text-emerald-400";
-                        else if (sAcc >= 60) color = "text-yellow-400";
-                        else color = "text-red-400";
-                    }
-
-                    let mins = _sumDurationMinutes(studyDb.history.filter(s => s.subject === sub.subject));
-
-                    _perfParts.push(`
-                        <div class="bg-blue-950 p-4 rounded-xl border border-blue-900 shadow-sm flex flex-col justify-between">
-                            <div class="flex justify-between items-start">
-                                <span class="font-bold text-sm text-white block truncate w-3/4">${sub.subject}</span>
-                                <span class="font-mono font-black text-base ${color}">${sAcc !== null ? sAcc + '%' : '--'}</span>
-                            </div>
-                            <div class="mt-2 flex justify-between text-xxs text-gray-400">
-                                <span>⏱️ ${Math.round(mins/60)}h ${(mins%60).toString().padStart(2,'0')}m</span>
-                                <span>🎯 ${sC}/${sQ} q.</span>
-                            </div>
-                        </div>
-                    `);
-                });
-                performanceGrid.innerHTML = _perfParts.join('');
-            }
+            // Gráficos do Edital (progresso, blocos, status, aproveitamento, horas)
+            try { renderEditalCharts(); } catch (e) { console.error('[Estudei] gráficos do edital:', e); }
 
             // Rascunho
             const scratch = document.getElementById('local-scratchpad');
@@ -4926,15 +5205,31 @@
                 let globalAcc = totalQ > 0 ? Math.round((totalC / totalQ) * 100) : null;
                 let accColor = globalAcc === null ? 'text-gray-400' : (globalAcc >= 86 ? 'text-blue-400' : (globalAcc >= 61 ? 'text-emerald-400' : 'text-red-400'));
                 let accBg    = globalAcc === null ? 'bg-blue-950/40 border-blue-900' : (globalAcc >= 86 ? 'bg-blue-500/10 border-blue-500/40' : (globalAcc >= 61 ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-red-500/10 border-red-500/40'));
+                // Tempo total estudado na disciplina (soma de todas as sessões do histórico)
+                const _subjMins = _sumDurationMinutes((studyDb.history || []).filter(h => h.subject === sub.subject));
+                const _subjTimeTxt = Math.floor(_subjMins / 60) + 'h ' + String(_subjMins % 60).padStart(2, '0') + 'm';
+                const _subjTopicsTxt = sTopicsCount + (sTopicsCount === 1 ? ' tópico' : ' tópicos');
                 let accLabel = globalAcc === null ? '<span class="text-gray-500 text-xs">Sem questões</span>'
                     : `<span class="font-black text-base ${accColor}">${globalAcc}%</span><span class="text-gray-400 text-[11px] ml-1">(${totalC}/${totalQ})</span>`;
 
                 let topicsRowsHtml = '';
                 let rowsCount = 0;
 
+                // Segundos estudados por tópico (soma das sessões do histórico desta disciplina)
+                const _topicSecs = {};
+                (studyDb.history || []).forEach(h => {
+                    if (h.subject !== sub.subject) return;
+                    _topicSecs[h.topic] = (_topicSecs[h.topic] || 0) + _sessionSeconds(h);
+                });
+
                 sub.topics.forEach((topic, tIdx) => {
                     if (hideStudied && topic.status !== "Não Estudado") return;
                     rowsCount++;
+
+                    const _tMins = Math.round((_topicSecs[topic.name] || 0) / 60);
+                    const _tTimeTxt = _tMins > 0
+                        ? `<i class="fa-regular fa-clock text-prf-yellow mr-1"></i>${Math.floor(_tMins / 60)}h ${String(_tMins % 60).padStart(2, '0')}m`
+                        : '--';
 
                     let accText = "--";
                     let accColor = "text-gray-400";
@@ -4962,6 +5257,7 @@
                                     <option value="Revisado" ${topic.status === 'Revisado' ? 'selected' : ''}>🔁 Revisado</option>
                                 </select>
                             </td>
+                            <td class="px-4 py-3 text-center text-blue-200 font-mono text-xs whitespace-nowrap" title="Tempo estudado neste tópico">${_tTimeTxt}</td>
                             <td class="px-4 py-3 text-center ${accColor} font-mono text-xs">${accText}</td>
                             <td class="px-4 py-3 text-right">
                                 <div class="flex items-center justify-end gap-1.5">
@@ -5000,6 +5296,10 @@
                                     <div>
                                         <span class="text-xs font-bold text-prf-yellow uppercase">Disciplina</span>
                                         <h3 class="text-lg font-black text-white">${sub.subject}</h3>
+                                        <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs text-blue-200">
+                                            <span title="Quantidade de tópicos da disciplina"><i class="fa-solid fa-list-check text-prf-yellow mr-1"></i>${_subjTopicsTxt}</span>
+                                            <span title="Total de horas estudadas na disciplina"><i class="fa-regular fa-clock text-prf-yellow mr-1"></i>${_subjTimeTxt} estudadas</span>
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-3" onclick="event.stopPropagation()">
@@ -13359,7 +13659,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ['sec-plano','Planejamento','fa-bullseye'],['sec-calendario','Calendário','fa-calendar-days'],
         ['sec-insights','Insights','fa-lightbulb'],['sec-meta','Meta diária','fa-flag-checkered'],
         ['sec-evolucao','Evolução','fa-chart-area'],['sec-tempo','Tempo por disciplina','fa-chart-pie'],
-        ['sec-aproveitamento','Aproveitamento','fa-gauge-high'],['habits-dashboard-card','Hábitos','fa-list-check'],
+        ['sec-aproveitamento','Gráficos do edital','fa-chart-column'],['habits-dashboard-card','Hábitos','fa-list-check'],
         ['weekly-summary-card','Resumo semanal','fa-calendar-week'],['intelligence-panel','Inteligência','fa-brain'],
         ['deadline-control-card','Prazo da prova','fa-hourglass-half']
     ];
