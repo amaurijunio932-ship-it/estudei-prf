@@ -13,6 +13,54 @@
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght=300;400;500;700;900&family=Segoe+UI&display=swap" rel="stylesheet">
     <!-- ChartJS para Métricas Avançadas -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+/* Painel no mesmo visual dos "Gráficos do Edital" */
+#pane-dashboard .bg-card-dark:not(#sec-aproveitamento){--ed-accent:#3b82f6;position:relative;background:linear-gradient(160deg,rgba(29,53,92,.6),rgba(9,20,44,.9));border:1px solid rgba(59,130,246,.25);box-shadow:0 10px 30px rgba(0,0,0,.2);transition:transform .2s,border-color .2s,box-shadow .2s}
+#pane-dashboard .bg-card-dark:not(#sec-aproveitamento)::before{content:'';position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:99px;background:linear-gradient(90deg,transparent,var(--ed-accent),transparent);box-shadow:0 0 18px var(--ed-accent);pointer-events:none}
+#pane-dashboard .bg-card-dark:not(#sec-aproveitamento):hover{transform:translateY(-2px);border-color:var(--ed-accent);box-shadow:0 16px 38px rgba(0,0,0,.4),0 0 22px -8px var(--ed-accent)}
+#sec-kpis>:nth-child(1),#pane-dashboard #sec-meta,#pane-dashboard #sec-tempo{--ed-accent:#FFD400!important}
+#sec-kpis>:nth-child(2),#sec-kpis>:nth-child(7),#pane-dashboard #sec-calendario{--ed-accent:#22c55e!important}
+#sec-kpis>:nth-child(3),#pane-dashboard #sec-insights{--ed-accent:#06b6d4!important}
+#sec-kpis>:nth-child(5),#sec-kpis>:nth-child(8),#pane-dashboard #sec-plano{--ed-accent:#8b5cf6!important}
+#sec-kpis>:nth-child(4){--ed-accent:#FFD400!important}
+#sec-kpis>:nth-child(6){--ed-accent:#f97316!important}
+/* título com ponto luminoso no lugar do ícone */
+#pane-dashboard h3>i[class*="fa-"]:first-child,#sec-meta span>i.fa-bullseye{display:inline-block;width:.6rem;height:.6rem;border-radius:99px;background:var(--ed-accent,#3b82f6);box-shadow:0 0 10px var(--ed-accent,#3b82f6);vertical-align:middle}
+#pane-dashboard h3>i[class*="fa-"]:first-child::before,#sec-meta span>i.fa-bullseye::before{content:''}
+#sec-kpis .uppercase{text-transform:none;letter-spacing:0;color:#fff;font-size:.85rem;font-weight:800}
+</style>
+<script>
+/* Gráficos do painel: barras em degradê arredondadas e roscas com segmentos separados */
+if (window.Chart) Chart.register({
+  id: 'visualEdital',
+  beforeUpdate(chart) {
+    const cv = chart.canvas;
+    if (!cv || !cv.closest('#pane-dashboard') || cv.closest('.ed-card')) return;
+    const type = chart.config.type;
+    if (type === 'doughnut' || type === 'pie') {
+      chart.options.cutout = '68%';
+      chart.data.datasets.forEach(d => Object.assign(d, { borderWidth: 0, borderRadius: 8, spacing: 4 }));
+    } else if (type === 'bar') {
+      const horizontal = chart.options.indexAxis === 'y';
+      const grad = color => ctx => {
+        const a = ctx.chart.chartArea;
+        if (!a || !/^#[0-9a-f]{6}$/i.test(color)) return color;
+        const g = horizontal ? ctx.chart.ctx.createLinearGradient(a.left, 0, a.right, 0)
+                             : ctx.chart.ctx.createLinearGradient(0, a.bottom, 0, a.top);
+        g.addColorStop(0, color + '99'); g.addColorStop(1, color);
+        return g;
+      };
+      chart.data.datasets.forEach(d => {
+        const c = d.backgroundColor;
+        if (typeof c === 'string') d.backgroundColor = grad(c);
+        else if (Array.isArray(c)) d.backgroundColor = ctx => grad(c[ctx.dataIndex % c.length])(ctx);
+        d.borderRadius = 8; d.borderSkipped = false;
+      });
+    }
+  }
+});
+</script>
+
     <!-- Flatpickr: calendário bonito para seleção de datas -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/themes/dark.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.js"></script>
@@ -1111,7 +1159,7 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="text-xs text-gray-400 font-bold">Meta:</span>
-                        <input type="number" id="daily-goal-input" min="1" max="1440" placeholder="120"
+                        <input type="number" id="daily-goal-input" min="1" max="1440" placeholder="240" value="240"
                             class="w-20 bg-input-dark border border-blue-800 rounded-lg px-2 py-1.5 text-white text-center text-sm font-black focus:outline-none focus:border-yellow-400"
                             oninput="updateDailyGoal()" title="Meta em minutos">
                         <span class="text-xs text-gray-400">min</span>
@@ -3558,6 +3606,15 @@
         // === STORAGE: usa window.storage (Artifacts) com fallback para localStorage ===
         const STORAGE_KEY = 'estudei_prf_database';
 
+        // Meta diária: vem do studyDb (sincroniza entre dispositivos). Padrão: 240 min.
+        const DEFAULT_DAILY_GOAL = 240;
+        function getDailyGoal() {
+            const goal = parseInt(studyDb.dailyGoalUpdatedAt ? studyDb.dailyGoalMinutes : 0) || DEFAULT_DAILY_GOAL;
+            const el = document.getElementById('daily-goal-input');
+            if (el && document.activeElement !== el) el.value = goal;
+            return goal;
+        }
+
         async function storageGet(key) {
             if (window.storage) {
                 try {
@@ -4773,8 +4830,7 @@
 
             // Daily goal bar
             (function renderGoalBar() {
-                const goalEl=document.getElementById('daily-goal-input');
-                const goalMin=parseInt(goalEl?.value)||120;
+                const goalMin=getDailyGoal();
                 const pct=Math.min(100,Math.round((todayMin2/goalMin)*100));
                 const bar=document.getElementById('daily-goal-bar');
                 const curEl=document.getElementById('daily-goal-current');
@@ -9647,24 +9703,18 @@ function renderHistoryTab() {
 
 
         // ── 4. DAILY GOAL ───────────────────────────────────────────────────
-        const DAILY_GOAL_KEY = 'estudei_prf_daily_goal';
-
-        async function loadDailyGoal() {
-            const val = await storageGet(DAILY_GOAL_KEY);
-            const goalEl = document.getElementById('daily-goal-input');
-            if (goalEl && val) goalEl.value = val;
-        }
-
         function updateDailyGoal() {
-            const goalEl = document.getElementById('daily-goal-input');
-            const val = parseInt(goalEl?.value) || 0;
-            if (val > 0) storageSet(DAILY_GOAL_KEY, val);
+            const val = parseInt(document.getElementById('daily-goal-input')?.value) || 0;
+            if (val > 0) {
+                studyDb.dailyGoalMinutes = val;
+                studyDb.dailyGoalUpdatedAt = new Date().toISOString();
+                saveDatabase();
+            }
             refreshDailyGoalBar();
         }
 
         function refreshDailyGoalBar() {
-            const goalEl = document.getElementById('daily-goal-input');
-            const goalMin = parseInt(goalEl?.value) || 120;
+            const goalMin = getDailyGoal();
             const todayStr = todayBrazil();
             const todayMin = _sumDurationMinutes(studyDb.history.filter(s => s.date === todayStr));
 
@@ -9777,7 +9827,7 @@ function renderHistoryTab() {
 
 
         // ── INIT EXTRAS ──────────────────────────────────────────────────────
-        loadDailyGoal();
+        refreshDailyGoalBar();
 
         // Keyboard shortcut hint tooltip in nav
         (function addShortcutHints() {
@@ -11768,7 +11818,10 @@ function renderHistoryTab() {
             }
 
             // ── 6. META DIÁRIA + SYNC CODE ──
-            merged.dailyGoalMinutes = Math.max(localDb.dailyGoalMinutes || 0, cloudDb.dailyGoalMinutes || 0) || undefined;
+            // vence a meta alterada mais recentemente
+            const goalSrc = (Date.parse(localDb.dailyGoalUpdatedAt) || 0) >= (Date.parse(cloudDb.dailyGoalUpdatedAt) || 0) ? localDb : cloudDb;
+            merged.dailyGoalMinutes = goalSrc.dailyGoalMinutes;
+            merged.dailyGoalUpdatedAt = goalSrc.dailyGoalUpdatedAt;
             merged.syncCode = localDb.syncCode || cloudDb.syncCode || '';
 
             // ── CORREÇÃO CRÍTICA (loop infinito de sincronização) ──────────
@@ -13798,5 +13851,283 @@ document.addEventListener('DOMContentLoaded', function() {
         chip(); setInterval(function(){chip();setup();},2000);
     }
     if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
+})();
+</script>
+<!-- Cronômetro flutuante -->
+<style>
+#mini-timer{position:fixed;right:16px;bottom:64px;z-index:1002;display:flex;align-items:center;gap:12px;width:300px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px;border-radius:18px;background:linear-gradient(145deg,#1b2d55,#0e1a33);border:1px solid rgba(255,212,0,.35);box-shadow:0 12px 32px rgba(0,0,0,.45);color:#fff;cursor:grab;touch-action:none;user-select:none}
+#mini-timer button{border:0;cursor:pointer;font:inherit}
+#mt-play{flex:none;width:44px;height:44px;border-radius:50%;background:#ffd400;color:#0e1a33;font-size:16px!important}
+#mini-timer.on #mt-play{background:#10b981;color:#fff}
+#mt-info{flex:1;min-width:0;line-height:1.3}
+#mt-time{font:800 24px/1.1 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+#mt-subject,#mt-topic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mt-subject{font-size:12px;font-weight:800;color:#ffd400}
+#mt-topic{font-size:11px;color:#b6c4e0}
+#mt-toggle{flex:none;align-self:flex-start;background:none;color:#8fa3cc;font-size:16px!important;padding:0 2px}
+#mini-timer.mini{width:auto}
+#mini-timer.mini #mt-subject,#mini-timer.mini #mt-topic{display:none}
+@media print{#mini-timer{display:none}}
+</style>
+<div id="mini-timer" title="Arraste para mover. Clique no tempo para abrir o cronômetro.">
+  <button type="button" id="mt-play" aria-label="Iniciar ou pausar">▶</button>
+  <div id="mt-info"><div id="mt-time">00:00:00</div><div id="mt-subject"></div><div id="mt-topic"></div></div>
+  <button type="button" id="mt-toggle" aria-label="Recolher ou expandir">–</button>
+</div>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const box = $('mini-timer'), POS = 'estudei_mt_pos', MIN = 'estudei_mt_min', SEL = 'estudei_mt_sel';
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e) { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+  const pad = n => String(n).padStart(2, '0');
+  const pomoMode = () => pomodoroRunning || (!isTimerRunning && $('mode-pomodoro') && !$('mode-pomodoro').classList.contains('hidden'));
+  const label = sel => sel && sel.value ? sel.options[sel.selectedIndex].text : '';
+
+  function tick() {
+    const subj = $('form-subject'), topic = $('form-topic'), pomo = pomoMode();
+    const running = pomo ? pomodoroRunning : isTimerRunning;
+    const active = isTimerRunning || isTimerPaused || pomodoroRunning || _timerNowSeconds() > 0;
+    // Recupera a disciplina e o tópico se a página recarregar com o cronômetro em uso
+    const saved = read(SEL);
+    if (subj && subj.value) write(SEL, { s: subj.value, t: topic.value });
+    else if (subj && active && saved && [...subj.options].some(o => o.value === saved.s)) {
+      subj.value = saved.s; updateFormTopics(); topic.value = saved.t;
+    }
+    if (pomo) {
+      const r = _pomoCurrentRemainingSeconds();
+      $('mt-time').textContent = '🍅 ' + pad(Math.floor(r / 60)) + ':' + pad(r % 60);
+    } else {
+      const s = _timerNowSeconds();
+      $('mt-time').textContent = pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
+    }
+    $('mt-subject').textContent = label(subj) || 'Nenhuma disciplina';
+    $('mt-topic').textContent = label(topic) || 'Escolha na aba Cronômetro';
+    $('mt-play').textContent = running ? '❚❚' : '▶';
+    box.classList.toggle('on', running);
+  }
+
+  function place(x, y) {
+    box.style.left = Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8)) + 'px';
+    box.style.right = box.style.bottom = 'auto';
+  }
+  function setMin(m) { box.classList.toggle('mini', m); $('mt-toggle').textContent = m ? '+' : '–'; write(MIN, m); }
+
+  $('mt-play').onclick = () => {
+    if (pomoMode()) pomodoroRunning ? pausePomodoro() : startPomodoro();
+    else isTimerRunning ? pauseTimer() : startTimer();
+    tick();
+  };
+  $('mt-toggle').onclick = () => { setMin(!box.classList.contains('mini')); if (box.style.left) place(box.offsetLeft, box.offsetTop); };
+
+  let drag = null;
+  box.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    drag = { x: e.clientX, y: e.clientY, l: box.offsetLeft, t: box.offsetTop, moved: false };
+    box.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+    if (drag.moved) place(drag.l + dx, drag.t + dy);
+  });
+  box.addEventListener('pointerup', () => {
+    if (!drag) return;
+    if (drag.moved) write(POS, { x: box.offsetLeft, y: box.offsetTop });
+    else switchTab('cronometro');
+    drag = null;
+  });
+  box.addEventListener('pointercancel', () => drag = null);
+
+  setMin(!!read(MIN));
+  const p = read(POS); if (p) place(p.x, p.y);
+  addEventListener('resize', () => { if (box.style.left) place(box.offsetLeft, box.offsetTop); });
+  setInterval(tick, 500); tick();
+})();
+</script>
+<!-- Previsão do edital -->
+<style>
+#pane-dashboard #sec-previsao{--ed-accent:#22c55e}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin:.9rem 0}
+.pv-box{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:.85rem;padding:.8rem;font-size:.72rem;color:#94a3b8}
+.pv-box b{display:block;font-size:1.45rem;color:#fff;margin:.15rem 0}
+.pv-row{display:flex;justify-content:space-between;font-size:.75rem;color:#cbd5e1;margin-top:.5rem}
+.pv-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.pv-bar i{display:block;height:100%;background:linear-gradient(90deg,#059669,#34d399)}
+#pv-sim{width:4.5rem;background:rgba(0,0,0,.3);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.2rem .4rem;margin:0 .35rem;text-align:center}
+</style>
+<script>
+(function(){
+  const anchor = document.getElementById('sec-meta');
+  if (!anchor) return;
+  const card = document.createElement('div');
+  card.id = 'sec-previsao';
+  card.className = 'bg-card-dark p-5 rounded-2xl';
+  card.innerHTML = '<h3 class="text-lg font-black text-white">Previsão do edital</h3><div id="pv-body"></div>' +
+    '<p class="text-xs text-gray-400" style="margin-top:.9rem">Simular ritmo de<input id="pv-sim" type="number" min="0" step="0.5" placeholder="atual">tópicos por semana</p>';
+  anchor.after(card);
+  const sim = card.querySelector('#pv-sim'), body = card.querySelector('#pv-body');
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const day = d => Date.parse(d + 'T12:00:00');
+  const fmt = t => new Date(t).toLocaleDateString('pt-BR');
+  const num = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  let last = '';
+
+  function render() {
+    const today = day(todayBrazil());
+    // primeira sessão registrada de cada tópico
+    const first = new Map();
+    (studyDb.history || []).forEach(h => {
+      const k = h.subject + '::' + h.topic;
+      if (h.date && (!first.has(k) || h.date < first.get(k))) first.set(k, h.date);
+    });
+    let total = 0, left = 0, recent = 0, start = today;
+    first.forEach(d => start = Math.min(start, day(d)));
+    const days = Math.max(14, Math.min(56, Math.round((today - start) / 864e5) + 1));
+    const subjects = (studyDb.syllabus || []).map(s => {
+      let pend = 0;
+      (s.topics || []).forEach(t => {
+        total++;
+        if (t.status === 'Não Estudado') { pend++; left++; return; }
+        const d = first.get(s.subject + '::' + t.name);
+        if (d && today - day(d) < days * 864e5) recent++;
+      });
+      return { name: s.subject, pend, all: (s.topics || []).length };
+    });
+    const real = recent / (days / 7);
+    const pace = sim.value === '' ? real : Math.max(0, parseFloat(sim.value) || 0);
+    const end = pace > 0 ? today + Math.ceil(left / pace * 7) * 864e5 : null;
+    const exam = getDeadlineExams().filter(e => e.date && day(e.date) > today).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const box = (title, value, note) => `<div class="pv-box">${title}<b>${value}</b>${note}</div>`;
+
+    let html = '<div class="pv-grid">' +
+      box('Faltam', left, `de ${total} tópicos`) +
+      box(sim.value === '' ? 'Seu ritmo' : 'Ritmo simulado', num(pace), sim.value === '' ? `tópicos novos por semana (últimos ${days} dias)` : `tópicos por semana (atual: ${num(real)})`) +
+      box('Fecha o edital em', !left ? 'Concluído 🎉' : end && end - today < 3650 * 864e5 ? fmt(end) : '—', !left ? '' : end ? 'mantendo esse ritmo' : 'sem tópicos novos no período');
+    if (exam) {
+      const weeks = (day(exam.date) - today) / 6048e5;
+      const need = left / Math.max(1, weeks);
+      html += box('Para fechar até a prova', num(need), `tópicos por semana até ${fmt(day(exam.date))}` +
+        (!left ? '' : pace >= need ? ' · <span style="color:#34d399">no ritmo</span>' : ' · <span style="color:#fbbf24">abaixo do necessário</span>'));
+    } else html += box('Para fechar até a prova', '—', 'cadastre a data da prova no Painel');
+    html += '</div>' + subjects.filter(s => s.pend).sort((a, b) => b.pend - a.pend).slice(0, 5).map(s =>
+      `<div class="pv-row"><span>${esc(s.name)}</span><span>${s.pend} de ${s.all} pendentes</span></div><div class="pv-bar"><i style="width:${Math.round((1 - s.pend / s.all) * 100)}%"></i></div>`).join('');
+    if (html !== last) body.innerHTML = last = html;
+  }
+  sim.addEventListener('input', render);
+  setInterval(render, 3000);
+  render();
+})();
+</script>
+<!-- Busca Ctrl+K, tela ligada e fechamento da semana -->
+<style>
+#pane-dashboard #sec-semana{--ed-accent:#06b6d4}
+#qs-btn{position:fixed;left:16px;bottom:64px;z-index:1002;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,212,0,.4);background:#152a50;color:#ffd400;font-size:22px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#qs{position:fixed;inset:0;z-index:2000;background:rgba(2,8,23,.75);display:none;justify-content:center;align-items:flex-start;padding:10vh 12px}
+#qs.on{display:flex}
+#qs-box{width:560px;max-width:100%;background:#0f1d3a;border:1px solid rgba(59,130,246,.4);border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+#qs-in{width:100%;box-sizing:border-box;background:transparent;border:0;outline:0;color:#fff;font-size:16px;padding:16px;border-bottom:1px solid rgba(255,255,255,.1)}
+#qs-list{max-height:55vh;overflow:auto;padding:6px}
+.qs-i{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:9px;color:#e2e8f0;font-size:13px;cursor:pointer}
+.qs-i small{color:#8fa3cc;white-space:nowrap}
+.qs-i.sel{background:rgba(59,130,246,.3)}
+@media print{#qs-btn{display:none}}
+</style>
+<button type="button" id="qs-btn" title="Buscar (Ctrl+K)" aria-label="Buscar">⌕</button>
+<div id="qs"><div id="qs-box"><input id="qs-in" placeholder="Buscar tópico, resumo ou aba…" autocomplete="off"><div id="qs-list"></div></div></div>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const norm = v => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const busy = () => isTimerRunning || isTimerPaused || pomodoroRunning || _timerNowSeconds() > 0;
+
+  // ── Busca rápida ──
+  let found = [], sel = 0;
+  function items() {
+    const list = [['dashboard','Painel'],['edital','Edital'],['ciclo','Ciclo'],['cronometro','Cronômetro'],['resumos','Resumos'],['historico','Histórico']]
+      .map(([id, t]) => ({ t, k: 'Aba', go: () => switchTab(id) }));
+    (studyDb.summaries || []).forEach(r => list.push({ t: r.title, k: 'Resumo · ' + r.subject, go: () => { switchTab('resumos'); selectActiveSummary(r.id); } }));
+    (studyDb.syllabus || []).forEach(s => (s.topics || []).forEach(p => list.push({ t: p.name, k: 'Tópico · ' + s.subject, go: () => {
+      // não troca a disciplina de uma sessão em andamento
+      if (busy()) return switchTab('edital');
+      switchTab('cronometro');
+      $('form-subject').value = s.subject; updateFormTopics(); $('form-topic').value = p.name;
+    } })));
+    return list;
+  }
+  function draw() {
+    const words = norm($('qs-in').value).split(/\s+/).filter(Boolean);
+    found = items().filter(i => words.every(w => norm(i.t + ' ' + i.k).includes(w))).slice(0, 30);
+    sel = 0;
+    $('qs-list').innerHTML = found.map((i, n) => `<div class="qs-i" data-n="${n}"><span>${esc(i.t)}</span><small>${esc(i.k)}</small></div>`).join('') || '<div class="qs-i">Nada encontrado</div>';
+    mark();
+  }
+  function mark() { [...$('qs-list').children].forEach((e, n) => { e.classList.toggle('sel', n === sel); if (n === sel) e.scrollIntoView({ block: 'nearest' }); }); }
+  const open = () => { $('qs').classList.add('on'); $('qs-in').value = ''; draw(); $('qs-in').focus(); };
+  const close = () => $('qs').classList.remove('on');
+  const run = n => { const i = found[n]; if (i) { close(); i.go(); } };
+  $('qs-btn').onclick = open;
+  $('qs-in').oninput = draw;
+  $('qs').onclick = e => { const i = e.target.closest('[data-n]'); if (i) run(+i.dataset.n); else if (e.target.id === 'qs') close(); };
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); return open(); }
+    if (!$('qs').classList.contains('on')) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'Enter') run(sel);
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') sel = Math.max(0, Math.min(found.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    else return;
+    e.preventDefault(); e.stopPropagation(); mark();
+  }, true);
+
+  // ── Tela ligada com o cronômetro rodando ──
+  let lock = null, asking = false;
+  async function wake() {
+    if (!('wakeLock' in navigator)) return;
+    const want = (isTimerRunning || pomodoroRunning) && !document.hidden;
+    if (want && !lock && !asking) {
+      asking = true;
+      try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); } catch(e) {}
+      asking = false;
+    } else if (!want && lock) { try { await lock.release(); } catch(e) {} }
+  }
+  setInterval(wake, 2000);
+  document.addEventListener('visibilitychange', wake);
+
+  // ── Fechamento da semana ──
+  const after = $('sec-previsao') || $('sec-meta');
+  if (!after) return;
+  const card = document.createElement('div');
+  card.id = 'sec-semana'; card.className = 'bg-card-dark p-5 rounded-2xl';
+  after.after(card);
+  const DAY = 864e5, day = d => Date.parse(d + 'T12:00:00Z'), iso = t => new Date(t).toISOString().slice(0, 10);
+  let last = '';
+  function week() {
+    const today = day(todayBrazil()), wd = (new Date(today).getUTCDay() + 6) % 7, monday = today - wd * DAY;
+    const hist = studyDb.history || [];
+    const sum = from => {
+      const l = hist.filter(h => h.date >= iso(from) && h.date <= iso(from + wd * DAY));
+      const q = l.reduce((a, h) => a + (+h.qTotal || 0), 0), c = l.reduce((a, h) => a + (+h.qCorrect || 0), 0);
+      return { min: Math.round(_sumDurationMinutes(l)), q, acc: q ? Math.round(c / q * 100) : null };
+    };
+    const now = sum(monday), prev = sum(monday - 7 * DAY);
+    const hm = m => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+    const diff = (d, f) => `<span style="color:${d >= 0 ? '#34d399' : '#fbbf24'}">${d >= 0 ? '▲' : '▼'} ${f(Math.abs(d))}</span> que na semana anterior`;
+    const box = (t, v, n) => `<div class="pv-box">${t}<b>${v}</b>${n}</div>`;
+    const forgotten = (studyDb.syllabus || []).map(s => {
+      const d = hist.filter(h => h.subject === s.subject).map(h => h.date).sort().pop();
+      return { name: s.subject, days: d ? Math.round((today - day(d)) / DAY) : null };
+    }).filter(s => s.days === null || s.days >= 14).sort((a, b) => (b.days ?? 1e9) - (a.days ?? 1e9));
+    const html = '<h3 class="text-lg font-black text-white">Fechamento da semana</h3><div class="pv-grid">' +
+      box('Horas', hm(now.min), diff(now.min - prev.min, hm)) +
+      box('Questões', now.q, diff(now.q - prev.q, String)) +
+      box('Acertos', now.acc === null ? '—' : now.acc + '%', now.acc !== null && prev.acc !== null ? diff(now.acc - prev.acc, v => v + ' pts') : 'sem base de comparação') +
+      '</div><p class="text-xs text-gray-400">Comparação até o mesmo dia da semana. Sem estudo há 14 dias ou mais:</p>' +
+      (forgotten.map(s => `<div class="pv-row"><span>${esc(s.name)}</span><span>${s.days === null ? 'sem sessão registrada' : 'há ' + s.days + ' dias'}</span></div>`).join('') || '<div class="pv-row">Nenhuma disciplina esquecida 🎉</div>');
+    if (html !== last) card.innerHTML = last = html;
+  }
+  setInterval(week, 3000); week();
 })();
 </script>
